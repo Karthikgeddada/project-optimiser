@@ -103,7 +103,7 @@ export default function ResultsPage() {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-semibold text-foreground">{candidateName}</h1>
-                <Badge variant="outline">demo data</Badge>
+                {result.isMockData && <Badge variant="outline">demo data</Badge>}
               </div>
               <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
                 <span className="inline-flex items-center gap-1">
@@ -131,7 +131,7 @@ export default function ResultsPage() {
       <SectionCard title="Score breakdown by category" icon={TrendingUp}>
         <ScoreBreakdownChart breakdown={result.breakdown} />
         <p className="mt-2 text-xs text-muted">
-          Weighted: required skills 35% · preferred 15% · experience 25% · projects 15% · education 10%.
+          Weighted: required skills 40% · preferred 15% · experience 20% · projects 15% · education 10%.
         </p>
       </SectionCard>
 

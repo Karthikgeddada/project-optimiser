@@ -1,16 +1,17 @@
+/**
+ * Service switch for the whole application.
+ *
+ * - liveApi: FastAPI backend + Supabase Auth (default).
+ * - mockApi: in-browser demo service, still handy for local UI work;
+ *   enable it with VITE_USE_MOCK_API=true.
+ */
+
+import { liveApi } from './api/liveApi'
 import { mockApi } from './mock/mockApi'
 import type { OptimiserApi } from './types'
 
-/**
- * The application currently runs entirely on the mock service so the
- * frontend can be built, demoed and deployed to Vercel without a backend.
- *
- * Prompt 2 will provide a real REST implementation of `OptimiserApi`
- * (see services/api/endpoints.ts). To switch, import it here and assign
- * it instead of `mockApi` — no component or hook changes are required.
- */
-export const USE_MOCK_API = true
+export const USE_MOCK_API = import.meta.env.VITE_USE_MOCK_API === 'true'
 
-export const api: OptimiserApi = mockApi
+export const api: OptimiserApi = USE_MOCK_API ? mockApi : liveApi
 
 export type { OptimiserApi } from './types'

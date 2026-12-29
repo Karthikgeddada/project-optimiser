@@ -105,8 +105,8 @@ export interface AnalysisResult {
   improvements: string[]
   evidence: EvidenceItem[]
   recommendations: string[]
-  /** Marks results produced by the demo/mock service. */
-  isMockData: true
+  /** True only for results produced by the demo/mock service. */
+  isMockData: boolean
 }
 
 export interface Analysis {

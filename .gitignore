@@ -15,3 +15,10 @@ dist/
 coverage/
 logs/
 *.log
+
+# python / backend
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/

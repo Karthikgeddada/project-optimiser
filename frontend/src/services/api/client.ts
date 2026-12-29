@@ -1,10 +1,12 @@
 /**
- * Central HTTP client for the future Project Optimiser backend.
+ * Central HTTP client for the Project Optimiser backend.
  *
- * The base URL is configured through the VITE_API_BASE_URL environment
- * variable. This client is intentionally isolated: the mock service does
- * not use it, and every future real-API call goes through it.
+ * - Base URL comes from VITE_API_BASE_URL.
+ * - Every request carries the Supabase access token when a session exists.
+ * - Backend errors are normalised to ApiError with a readable message.
  */
+
+import { supabase } from '../../lib/supabase'
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
 
@@ -19,24 +21,30 @@ export class ApiError extends Error {
 }
 
 export interface RequestOptions {
-  method?: 'GET' | 'POST' | 'DELETE'
+  method?: 'GET' | 'POST' | 'DELETE' | 'PATCH'
   /** JSON body (will be serialized) or FormData for uploads. */
   body?: unknown
   signal?: AbortSignal
 }
 
+async function authHeader(): Promise<Record<string, string>> {
+  if (!supabase) return {}
+  const { data } = await supabase.auth.getSession()
+  const token = data.session?.access_token
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, signal } = options
+  const headers = await authHeader()
+  if (body !== undefined && !(body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json'
+  }
 
   const init: RequestInit = {
     method,
     signal,
-    headers:
-      body instanceof FormData
-        ? undefined
-        : body !== undefined
-          ? { 'Content-Type': 'application/json' }
-          : undefined
+    headers: Object.keys(headers).length > 0 ? headers : undefined
   }
   if (body !== undefined) {
     init.body = body instanceof FormData ? body : JSON.stringify(body)
@@ -47,13 +55,20 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (!response.ok) {
     let detail = response.statusText
     try {
-      const errorBody = (await response.json()) as { detail?: string; message?: string }
-      detail = errorBody.detail ?? errorBody.message ?? detail
+      const errorBody = (await response.json()) as {
+        error?: { message?: string }
+        detail?: string
+        message?: string
+      }
+      detail = errorBody.error?.message ?? errorBody.detail ?? errorBody.message ?? detail
     } catch {
       // keep statusText as the message
     }
-    throw new ApiError(response.status, `API error ${response.status}: ${detail}`)
+    throw new ApiError(response.status, detail)
   }
 
+  if (response.status === 204) {
+    return undefined as T
+  }
   return (await response.json()) as T
 }
