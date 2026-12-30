@@ -41,3 +41,35 @@ def test_persistent_invalid_json_raises_service_error(monkeypatch):
     with pytest.raises(ExternalServiceError):
         OpenRouterClient().chat_json("sys", "user", JobStructured)
     assert calls["n"] == 2  # first attempt + one schema-aware retry
+
+
+def test_openrouter_retries_transient_failures(monkeypatch):
+    from app.ai.openrouter_client import OpenRouterClient
+    from app.core.exceptions import RetryableExternalServiceError
+    calls = {"n": 0}
+
+    def fake_complete(self, messages, feedback, temperature):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise RetryableExternalServiceError("The AI service is rate limited.")
+        return '{"job_title": "Engineer", "company": "Test", "role_summary": "Build software", "required_skills": [], "preferred_skills": [], "min_years_experience": 2, "education_requirements": [], "responsibilities": [], "qualifications": []}'
+
+    monkeypatch.setattr(OpenRouterClient, "_complete", fake_complete)
+    result = OpenRouterClient().chat_json("sys", "user", JobStructured, max_attempts=1)
+    assert calls["n"] == 3
+    assert result.job_title == "Engineer"
+
+
+def test_openrouter_does_not_retry_permanent_errors(monkeypatch):
+    from app.ai.openrouter_client import OpenRouterClient
+    from app.core.exceptions import ExternalServiceError
+    calls = {"n": 0}
+
+    def fake_complete(self, messages, feedback, temperature):
+        calls["n"] += 1
+        raise ExternalServiceError("Invalid API key")
+
+    monkeypatch.setattr(OpenRouterClient, "_complete", fake_complete)
+    with pytest.raises(ExternalServiceError):
+        OpenRouterClient().chat_json("sys", "user", JobStructured, max_attempts=1)
+    assert calls["n"] == 1

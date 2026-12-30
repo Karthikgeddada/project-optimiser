@@ -15,7 +15,14 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from app.core.config import get_settings
-from app.core.exceptions import ExternalServiceError
+from app.core.exceptions import ExternalServiceError, RetryableExternalServiceError
+from tenacity import (
+    before_sleep_log,
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential_jitter,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,11 +76,13 @@ class OpenRouterClient:
         try:
             resp = self._client.post("/api/v1/chat/completions", json=body)
         except httpx.TimeoutException as exc:
-            raise ExternalServiceError("The AI service timed out. Please retry.") from exc
+            raise RetryableExternalServiceError("The AI service timed out. Please retry.") from exc
         except httpx.HTTPError as exc:
-            raise ExternalServiceError("The AI service could not be reached. Please retry.") from exc
+            raise RetryableExternalServiceError("The AI service could not be reached. Please retry.") from exc
         if resp.status_code == 429:
-            raise ExternalServiceError("The AI service is rate limited. Please try again shortly.")
+            raise RetryableExternalServiceError("The AI service is rate limited. Please try again shortly.")
+        if resp.status_code >= 500:
+            raise RetryableExternalServiceError("The AI service returned an error. Please retry.")
         if resp.status_code >= 400:
             raise ExternalServiceError("The AI service returned an error. Please retry.")
         try:
@@ -97,9 +106,19 @@ class OpenRouterClient:
         ]
         feedback: str | None = None
         last_error: Exception | None = None
+        @retry(
+            retry=retry_if_exception_type(RetryableExternalServiceError),
+            stop=stop_after_attempt(3),
+            wait=wait_exponential_jitter(multiplier=0.5, max=4),
+            before_sleep=before_sleep_log(logger, logging.WARNING),
+            reraise=True,
+        )
+        def complete_with_backoff() -> str:
+            return self._complete(messages, feedback, temperature)
+
         for _ in range(max_attempts):
             try:
-                raw = self._complete(messages, feedback, temperature)
+                raw = complete_with_backoff()
                 data = _parse_json_object(raw)
                 return schema_model.model_validate(data)
             except ExternalServiceError:

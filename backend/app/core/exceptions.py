@@ -54,6 +54,10 @@ class ExternalServiceError(AppError):
     code = "external_service_error"
 
 
+class RetryableExternalServiceError(ExternalServiceError):
+    """Transient provider failure that may succeed after backoff."""
+
+
 class ConflictError(AppError):
     status_code = 409
     code = "conflict"

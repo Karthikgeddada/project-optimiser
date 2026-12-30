@@ -8,7 +8,10 @@ only enqueue() and the HTTP layer.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timezone
+
+import structlog
 
 from app.ai.explanation.report_generator import (
     ReportNarrative,
@@ -37,6 +40,7 @@ from app.services.storage_service import StorageService
 from app.workers.stages import progress_for_stage
 
 logger = logging.getLogger(__name__)
+stage_logger = structlog.get_logger(__name__)
 
 
 class AnalysisWorker:
@@ -63,11 +67,24 @@ class AnalysisWorker:
     # ---------- pipeline ----------
 
     def run_pipeline(self, *, analysis_id: str, user_id: str) -> None:
+        pipeline_start = time.perf_counter()
+        stage_start = time.perf_counter()
+
         def advance(stage: str) -> None:
+            nonlocal stage_start
             self.analyses.update(analysis_id=analysis_id, row={
                 "progress": progress_for_stage(stage),
                 "current_stage": stage,
             })
+            stage_start = time.perf_counter()
+
+        def complete_stage(stage: str) -> None:
+            stage_logger.info(
+                "analysis_stage_completed",
+                analysis_id=analysis_id,
+                stage=stage,
+                duration_seconds=round(time.perf_counter() - stage_start, 3),
+            )
 
         def cancelled() -> bool:
             row = self.analyses.get(user_id=user_id, analysis_id=analysis_id)
@@ -95,6 +112,8 @@ class AnalysisWorker:
         except AppError as exc:
             return self._fail(analysis_id, user_id, exc.message)
 
+        complete_stage("extracting")
+
         # --- structuring ---
         advance("structuring")
         try:
@@ -109,6 +128,8 @@ class AnalysisWorker:
                 "The AI service could not structure the documents. Please retry.",
             )
 
+        complete_stage("structuring")
+
         # --- matching ---
         advance("matching")
         skill_results = match_skills(
@@ -122,6 +143,8 @@ class AnalysisWorker:
         if cancelled():
             return
 
+        complete_stage("matching")
+
         # --- scoring (pure Python; the LLM never computes scores) ---
         advance("scoring")
         score = calculate_score(
@@ -132,6 +155,8 @@ class AnalysisWorker:
         )
         if cancelled():
             return
+
+        complete_stage("scoring")
 
         # --- explanation (narrative only; falls back to deterministic text) ---
         advance("report")
@@ -176,6 +201,8 @@ class AnalysisWorker:
         if cancelled():
             return
 
+        complete_stage("report")
+
         # --- validation + persistence ---
         advance("validation")
         evidence = []
@@ -219,6 +246,12 @@ class AnalysisWorker:
             "completed_at": now,
             "error_message": None,
         })
+        complete_stage("validation")
+        stage_logger.info(
+            "analysis_pipeline_completed",
+            analysis_id=analysis_id,
+            duration_seconds=round(time.perf_counter() - pipeline_start, 3),
+        )
 
     # ---------- helpers ----------
 
