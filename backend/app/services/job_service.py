@@ -5,10 +5,12 @@ from __future__ import annotations
 from app.ai.extraction.jd_extractor import extract_jd_structure
 from app.ai.extraction.schemas import JobStructured
 from app.ai.openrouter_client import OpenRouterClient
-from app.core.exceptions import NotFoundError
+from app.core.config import get_settings
+from app.core.exceptions import NotFoundError, UploadError
 from app.core.supabase import SupabaseGateway
 from app.document_processing.extract import extract_document_text
 from app.document_processing.file_validator import safe_display_name, validate_upload
+from app.document_processing.text_cleaner import clean_text, is_useful_text
 from app.repositories.analyses import AnalysisRepository
 from app.repositories.jobs import JobRepository
 from app.schemas.jobs import JobResponse
@@ -40,6 +42,36 @@ class JobService:
             "original_filename": safe_name,
             "storage_path": path,
             "extracted_text": text,
+            "structured_data": structured_row,
+        })
+        return self._to_response(row)
+
+    def create_from_text(self, *, user_id: str, text: str) -> JobResponse:
+        """Create a job description from pasted plain text (no file upload)."""
+        cleaned = clean_text(text or "")
+        if not is_useful_text(cleaned, min_chars=100):
+            raise UploadError(
+                "The pasted job description is too short or empty. Paste the full text."
+            )
+        data = cleaned.encode("utf-8")
+        if len(data) > get_settings().max_upload_size_bytes:
+            limit = get_settings().max_upload_size_mb
+            raise UploadError(f"The pasted text exceeds the {limit} MB limit.")
+
+        filename = safe_display_name("pasted-job-description.txt")
+        path = self.storage.store_document(
+            kind="jobs", user_id=user_id, filename=filename, data=data,
+            content_type="text/plain",
+        )
+        structured, structured_row = self._extract_structure(cleaned)
+
+        row = self.jobs.insert({
+            "user_id": user_id,
+            "title": structured.job_title or "Pasted job description",
+            "company_name": structured.company or "",
+            "original_filename": filename,
+            "storage_path": path,
+            "extracted_text": cleaned,
             "structured_data": structured_row,
         })
         return self._to_response(row)

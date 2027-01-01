@@ -70,6 +70,8 @@ export interface OptimiserApi {
 
   // Uploads
   uploadJobDescription(file: File): Promise<Job>
+  /** Create a job description from pasted plain text (no file upload). */
+  createJobFromText(text: string): Promise<Job>
   uploadResume(file: File): Promise<UploadedResume>
   deleteResume(resumeId: string): Promise<void>
   deleteJob(jobId: string): Promise<void>

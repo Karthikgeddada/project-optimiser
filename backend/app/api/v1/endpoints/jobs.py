@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, File, UploadFile
 
 from app.api.deps import get_job_service
 from app.core.security import AuthenticatedUser, get_current_user
-from app.schemas.jobs import JobResponse
+from app.schemas.jobs import JobResponse, JobTextCreate
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -18,6 +18,16 @@ def upload_job(
         user_id=user.id, filename=file.filename or "", data=data,
         content_type=file.content_type or "",
     )
+
+
+@router.post("/text", response_model=JobResponse, status_code=201)
+def create_job_from_text(
+    payload: JobTextCreate,
+    user: AuthenticatedUser = Depends(get_current_user),
+    service=Depends(get_job_service),
+):
+    """Create a job description from pasted plain text (no file upload)."""
+    return service.create_from_text(user_id=user.id, text=payload.text)
 
 
 @router.get("", response_model=list[JobResponse])

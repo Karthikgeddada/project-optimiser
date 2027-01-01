@@ -339,6 +339,41 @@ export const mockApi: OptimiserApi = {
     return job
   },
 
+  async createJobFromText(text: string): Promise<Job> {
+    const trimmed = text.trim()
+    if (trimmed.length < 100) {
+      throw new Error('Paste at least 100 characters of the job description.')
+    }
+    await delay(jitter(600, 1100))
+
+    // Demo stand-in for the backend's AI structuring: skills come from a
+    // random template; the title is derived from the first non-empty line.
+    const template = NEW_JOB_POOL[Math.floor(Math.random() * NEW_JOB_POOL.length)]
+    const firstLine = trimmed
+      .split('\n')
+      .map((line) => line.trim())
+      .find(Boolean)
+    const title = (firstLine || 'Pasted job description').slice(0, 80)
+
+    const s = store()
+    const job: Job = {
+      id: genId('job'),
+      title,
+      company: template?.company ?? '',
+      fileName: 'pasted-job-description.txt',
+      sizeBytes: new Blob([trimmed]).size,
+      uploadedAt: new Date().toISOString(),
+      status: 'active',
+      description: trimmed.slice(0, 400),
+      requiredSkills: template?.requiredSkills ?? [],
+      preferredSkills: template?.preferredSkills ?? [],
+      resumesAnalysed: 0
+    }
+    s.jobs.unshift(job)
+    saveDb(s)
+    return job
+  },
+
   async uploadResume(file: File): Promise<UploadedResume> {
     const validationError = validateDocumentFile(file)
     if (validationError) throw new Error(validationError)

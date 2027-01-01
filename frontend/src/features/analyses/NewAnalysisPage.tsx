@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, FileText, Loader2, ScanSearch, Trash2, X } from 'lucide-react'
+import { CheckCircle2, ClipboardPaste, FileText, FileUp, Loader2, ScanSearch, Trash2, X } from 'lucide-react'
 import { api } from '../../services'
 import type { Job, UploadedResume } from '../../types'
 import { FileDropzone } from '../../components/common/FileDropzone'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/card'
-import { formatBytes } from '../../lib/utils'
+import { cn, formatBytes } from '../../lib/utils'
 
 /** Upload lifecycle for a single file, tracked in page state. */
 type UploadState =
@@ -57,12 +57,17 @@ function UploadRow({
   )
 }
 
+/** Minimum length the backend accepts for a pasted job description. */
+const MIN_JOB_TEXT_CHARS = 100
+
 export default function NewAnalysisPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
   const [jobUpload, setJobUpload] = useState<UploadState | null>(null)
   const [resumeUploads, setResumeUploads] = useState<UploadState[]>([])
+  const [jobMode, setJobMode] = useState<'file' | 'paste'>('file')
+  const [jobText, setJobText] = useState('')
 
   const startScan = useMutation({
     mutationFn: async () => {
@@ -93,6 +98,24 @@ export default function NewAnalysisPage() {
         status: 'error',
         file,
         message: error instanceof Error ? error.message : 'Upload failed.'
+      })
+    }
+  }
+
+  const submitPastedJob = async () => {
+    const text = jobText.trim()
+    if (text.length < MIN_JOB_TEXT_CHARS) return
+    const file = new File([text], 'pasted-job-description.txt', { type: 'text/plain' })
+    setJobUpload({ status: 'uploading', file })
+    try {
+      const record = await api.createJobFromText(text)
+      setJobUpload({ status: 'uploaded', file, record })
+      void queryClient.invalidateQueries({ queryKey: ['jobs'] })
+    } catch (error) {
+      setJobUpload({
+        status: 'error',
+        file,
+        message: error instanceof Error ? error.message : 'Could not save the pasted description.'
       })
     }
   }
@@ -163,7 +186,8 @@ export default function NewAnalysisPage() {
       <div>
         <h1 className="text-xl font-semibold text-foreground">New analysis</h1>
         <p className="mt-0.5 text-sm text-muted">
-          Upload a job description and one or more resumes, then run the scan.
+          Add a job description (upload a file or paste the text) and one or more resumes, then
+          run the scan.
         </p>
       </div>
 
@@ -172,7 +196,11 @@ export default function NewAnalysisPage() {
         <Card>
           <CardHeader>
             <CardTitle>1 · Job description</CardTitle>
-            <CardDescription>PDF or DOCX, up to 5 MB. One job description per scan.</CardDescription>
+            <CardDescription>
+              {jobMode === 'file'
+                ? 'PDF or DOCX, up to 5 MB. One job description per scan.'
+                : `Paste the complete description — at least ${MIN_JOB_TEXT_CHARS} characters.`}
+            </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             {jobUpload ? (
@@ -198,7 +226,62 @@ export default function NewAnalysisPage() {
                 ) : null}
               </>
             ) : (
-              <FileDropzone noun="job description" onFilesAccepted={(files) => void uploadJob(files)} />
+              <>
+                <div
+                  className="flex gap-1 rounded-[10px] border border-line bg-surface p-1"
+                  role="tablist"
+                  aria-label="Job description input mode"
+                >
+                  {(
+                    [
+                      ['file', 'Upload file', FileUp],
+                      ['paste', 'Paste text', ClipboardPaste]
+                    ] as const
+                  ).map(([mode, label, Icon]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="tab"
+                      aria-selected={jobMode === mode}
+                      onClick={() => setJobMode(mode)}
+                      className={cn(
+                        'flex flex-1 items-center justify-center gap-1.5 rounded-[7px] px-3 py-1.5 text-sm font-medium transition-colors',
+                        jobMode === mode
+                          ? 'bg-primary-50 text-primary-700'
+                          : 'text-muted hover:bg-primary-50/60 hover:text-foreground'
+                      )}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {jobMode === 'file' ? (
+                  <FileDropzone noun="job description" onFilesAccepted={(files) => void uploadJob(files)} />
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    <textarea
+                      value={jobText}
+                      onChange={(event) => setJobText(event.target.value)}
+                      placeholder="Paste the complete job description here — copy it straight from the job posting…"
+                      rows={9}
+                      className="w-full resize-y rounded-[10px] border border-line bg-surface px-3 py-2.5 text-sm leading-relaxed text-foreground placeholder:text-muted/70 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100"
+                    />
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-xs text-muted">
+                        {jobText.trim().length} characters · minimum {MIN_JOB_TEXT_CHARS}
+                      </p>
+                      <Button
+                        size="sm"
+                        disabled={jobText.trim().length < MIN_JOB_TEXT_CHARS}
+                        onClick={() => void submitPastedJob()}
+                      >
+                        Use this description
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </CardContent>
         </Card>

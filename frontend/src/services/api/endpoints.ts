@@ -3,7 +3,8 @@
  *
  *   GET    /api/v1/health
  *   GET    /api/v1/auth/me
- *   POST   /api/v1/jobs/upload          GET /api/v1/jobs[?status=]
+ *   POST   /api/v1/jobs/upload          POST /api/v1/jobs/text (pasted plain text)
+ *   GET /api/v1/jobs[?status=]
  *   GET    /api/v1/jobs/{job_id}        DELETE /api/v1/jobs/{job_id} (archive)
  *   POST   /api/v1/resumes/upload       GET /api/v1/resumes
  *   DELETE /api/v1/resumes/{resume_id}
@@ -33,6 +34,9 @@ export const endpoints = {
     form.append('file', file)
     return apiRequest<Job>('/api/v1/jobs/upload', { method: 'POST', body: form })
   },
+
+  createJobFromText: (text: string) =>
+    apiRequest<Job>('/api/v1/jobs/text', { method: 'POST', body: { text } }),
 
   uploadResume: (file: File) => {
     const form = new FormData()

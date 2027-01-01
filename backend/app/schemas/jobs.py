@@ -1,4 +1,12 @@
+from pydantic import Field
+
 from app.schemas.common import CamelModel
+
+
+class JobTextCreate(CamelModel):
+    """Body for POST /jobs/text: a pasted job description."""
+
+    text: str = Field(..., min_length=100, max_length=100_000)
 
 
 class JobResponse(CamelModel):

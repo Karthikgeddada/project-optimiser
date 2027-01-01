@@ -92,6 +92,7 @@ export const liveApi: OptimiserApi = {
   // ---------- Uploads ----------
 
   uploadJobDescription: (file: File) => endpoints.uploadJobDescription(file),
+  createJobFromText: (text: string) => endpoints.createJobFromText(text),
   uploadResume: (file: File) => endpoints.uploadResume(file),
   deleteResume: async (resumeId: string) => {
     await endpoints.deleteResume(resumeId)
