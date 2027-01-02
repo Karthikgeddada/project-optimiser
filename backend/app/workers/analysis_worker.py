@@ -105,8 +105,8 @@ class AnalysisWorker:
         try:
             jd_bytes = self.storage.fetch_document(path=job["storage_path"], owner_id=user_id)
             resume_bytes = self.storage.fetch_document(path=resume["storage_path"], owner_id=user_id)
-            jd_kind = sniff_kind(jd_bytes) or "pdf"
-            resume_kind = sniff_kind(resume_bytes) or "pdf"
+            jd_kind = sniff_kind(jd_bytes) or "text"
+            resume_kind = sniff_kind(resume_bytes) or "text"
             jd_text = extract_document_text(jd_bytes, jd_kind)
             resume_text = extract_document_text(resume_bytes, resume_kind)
         except AppError as exc:

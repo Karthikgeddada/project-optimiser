@@ -8,6 +8,9 @@ from app.document_processing.text_cleaner import clean_text
 
 
 def extract_document_text(data: bytes, kind: str) -> str:
+    if kind == "text":
+        # Plain-text documents (e.g. pasted job descriptions stored as .txt).
+        return clean_text(data.decode("utf-8", errors="ignore"))
     if kind == "pdf":
         return extract_text_from_pdf(data)
     if kind == "docx":
