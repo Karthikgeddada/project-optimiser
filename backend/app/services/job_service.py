@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from app.ai.extraction.jd_extractor import extract_jd_structure
 from app.ai.extraction.schemas import JobStructured
 from app.ai.openrouter_client import OpenRouterClient
@@ -15,6 +17,8 @@ from app.repositories.analyses import AnalysisRepository
 from app.repositories.jobs import JobRepository
 from app.schemas.jobs import JobResponse
 from app.services.storage_service import StorageService
+
+logger = logging.getLogger(__name__)
 
 
 class JobService:
@@ -37,8 +41,8 @@ class JobService:
 
         row = self.jobs.insert({
             "user_id": user_id,
-            "title": structured.job_title or safe_name.rsplit(".", 1)[0],
-            "company_name": structured.company or "",
+            "title": (structured.job_title if structured else None) or safe_name.rsplit(".", 1)[0],
+            "company_name": structured.company if structured else "",
             "original_filename": safe_name,
             "storage_path": path,
             "extracted_text": text,
@@ -67,8 +71,8 @@ class JobService:
 
         row = self.jobs.insert({
             "user_id": user_id,
-            "title": structured.job_title or "Pasted job description",
-            "company_name": structured.company or "",
+            "title": (structured.job_title if structured else None) or "Pasted job description",
+            "company_name": structured.company if structured else "",
             "original_filename": filename,
             "storage_path": path,
             "extracted_text": cleaned,
@@ -94,6 +98,7 @@ class JobService:
             }
             return structured, payload
         except Exception:
+            logger.warning("AI structuring failed; saving the job without structure.", exc_info=True)
             return None, {
                 "extractionStatus": "unavailable",
                 "extractionError": "AI structuring is temporarily unavailable; "

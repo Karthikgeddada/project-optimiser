@@ -45,3 +45,22 @@ def test_create_job_from_text_rejects_padding_only_text(client):
     resp = client.post("/api/v1/jobs/text", json={"text": "!!!! " * 40})
     assert resp.status_code == 400
     assert "too short" in resp.json()["error"]["message"].lower()
+
+
+def test_create_job_from_text_survives_ai_failure(client):
+    """Regression: when AI structuring fails the job must still be saved
+    with the fallback title (previously a 500 AttributeError)."""
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("openrouter down")
+
+    client.app.state.fake_openrouter.chat_json = boom
+    resp = client.post("/api/v1/jobs/text", json={"text": JD_TEXT})
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert body["title"] == "Pasted job description"
+    assert body["requiredSkills"] == []
+    assert body["description"]  # falls back to the raw pasted text
+    db = client.app.state.fake_db
+    row = next(r for r in db.tables["job_descriptions"] if r["id"] == body["id"])
+    assert row["structured_data"]["extractionStatus"] == "unavailable"
