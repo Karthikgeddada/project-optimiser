@@ -49,20 +49,39 @@ def test_scan_completes_for_pasted_text_job(client):
     assert report["report"]
 
 
-def test_scan_fails_gracefully_when_job_document_missing(client):
+def test_scan_completes_when_stored_documents_unreadable(client):
+    """Regression: storage/parse problems at scan time must not fail the
+    analysis - the text captured at upload is the fallback source."""
     job = client.post("/api/v1/jobs/text", json={"text": JD_TEXT}).json()
     resume_id = _seed_text_resume(client)
-    # Simulate the job's stored document vanishing from Storage.
-    client.app.state.fake_db.objects = {
-        k: v for k, v in client.app.state.fake_db.objects.items()
-        if not k.startswith("jobs/")
-    }
+    db = client.app.state.fake_db
+    # Corrupt BOTH stored objects: garbage bytes that no parser can open.
+    db.objects = {k: b"\x00garbage-not-a-document" for k in db.objects}
+
+    started = client.post("/api/v1/analyses", json={"job_id": job["id"], "resume_ids": [resume_id]})
+    assert started.status_code == 202, started.text
+    analysis_id = started.json()["analyses"][0]["id"]
+
+    row = next(r for r in db.tables["analyses"] if r["id"] == analysis_id)
+    assert row["status"] == "completed", row.get("error_message")
+    report = next(r for r in db.tables["analysis_reports"] if r["analysis_id"] == analysis_id)
+    assert report["report"]
+
+
+def test_scan_fails_gracefully_without_any_text(client):
+    """When neither the stored object nor the saved text exists, the analysis
+    fails with a presentable message instead of crashing."""
+    job = client.post("/api/v1/jobs/text", json={"text": JD_TEXT}).json()
+    resume_id = _seed_text_resume(client)
+    db = client.app.state.fake_db
+    db.objects.clear()
+    next(r for r in db.tables["resumes"] if r["id"] == resume_id)["extracted_text"] = ""
+    next(r for r in db.tables["job_descriptions"] if r["id"] == job["id"])["extracted_text"] = ""
 
     started = client.post("/api/v1/analyses", json={"job_id": job["id"], "resume_ids": [resume_id]})
     assert started.status_code == 202
     analysis_id = started.json()["analyses"][0]["id"]
 
-    row = next(r for r in client.app.state.fake_db.tables["analyses"]
-               if r["id"] == analysis_id)
+    row = next(r for r in db.tables["analyses"] if r["id"] == analysis_id)
     assert row["status"] == "failed"
-    assert row.get("error_message")
+    assert "re-upload" in row.get("error_message", "").lower()

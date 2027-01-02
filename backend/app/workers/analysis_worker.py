@@ -26,10 +26,11 @@ from app.ai.matching.skill_matcher import match_skills
 from app.ai.openrouter_client import OpenRouterClient
 from app.ai.scoring.score_calculator import calculate_score
 from app.ai.validation.report_validator import validate_and_clean_report
-from app.core.exceptions import AppError
+from app.core.exceptions import AppError, DocumentExtractionError
 from app.core.supabase import SupabaseGateway
 from app.document_processing.extract import extract_document_text
 from app.document_processing.file_validator import sniff_kind
+from app.document_processing.text_cleaner import clean_text
 from app.repositories.analyses import AnalysisRepository
 from app.repositories.jobs import JobRepository
 from app.repositories.resumes import ResumeRepository
@@ -63,6 +64,34 @@ class AnalysisWorker:
             logger.exception("Analysis %s failed", analysis_id)
             self._fail(analysis_id, user_id,
                        "Processing failed while running the analysis pipeline.")
+
+    def _document_text(self, row: dict, user_id: str) -> str:
+        """Text of a stored job/resume document, resilient to storage issues.
+
+        The text is already captured in the database at upload time; prefer a
+        fresh re-extraction of the stored object, but fall back to that saved
+        text whenever the object can't be fetched or parsed.
+        """
+        path = row.get("storage_path") or ""
+        try:
+            data = self.storage.fetch_document(path=path, owner_id=user_id)
+            kind = sniff_kind(data) or "text"
+            text = extract_document_text(data, kind)
+            if text.strip():
+                return text
+            raise DocumentExtractionError("Re-extraction produced no text.")
+        except Exception:
+            fallback = clean_text(row.get("extracted_text") or "")
+            if not fallback:
+                raise DocumentExtractionError(
+                    "The stored document could not be read and no uploaded text "
+                    "is available. Please re-upload the document."
+                )
+            logger.warning(
+                "Stored document %s could not be re-extracted; using the text "
+                "captured at upload.", path, exc_info=True,
+            )
+            return fallback
 
     # ---------- pipeline ----------
 
@@ -103,12 +132,8 @@ class AnalysisWorker:
         # --- extracting ---
         advance("extracting")
         try:
-            jd_bytes = self.storage.fetch_document(path=job["storage_path"], owner_id=user_id)
-            resume_bytes = self.storage.fetch_document(path=resume["storage_path"], owner_id=user_id)
-            jd_kind = sniff_kind(jd_bytes) or "text"
-            resume_kind = sniff_kind(resume_bytes) or "text"
-            jd_text = extract_document_text(jd_bytes, jd_kind)
-            resume_text = extract_document_text(resume_bytes, resume_kind)
+            jd_text = self._document_text(job, user_id)
+            resume_text = self._document_text(resume, user_id)
         except AppError as exc:
             return self._fail(analysis_id, user_id, exc.message)
 
